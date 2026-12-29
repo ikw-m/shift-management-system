@@ -65,7 +65,11 @@ test('administrator registration and PC/mobile sign-in against isolated Supabase
   const staffPassword = randomUUID();
   const newPassword = randomUUID();
   let serve: ((request: Request) => Promise<Response>) | undefined;
-  const env: Record<string, string> = { SUPABASE_URL: origin, SUPABASE_ANON_KEY: anon, SUPABASE_SERVICE_ROLE_KEY: service };
+  const env: Record<string, string> = {
+    SUPABASE_URL: origin,
+    SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: anon }),
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: service }),
+  };
   process.env.PHASE3_SCREEN_ANON_KEY = anon;
   const globals = {
     window, document: window.document, localStorage: window.localStorage, IS_REACT_ACT_ENVIRONMENT: true,

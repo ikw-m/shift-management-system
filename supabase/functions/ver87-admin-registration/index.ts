@@ -2,13 +2,19 @@ import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { createRegistrationHandler } from './handler.mjs';
 
 const url = Deno.env.get('SUPABASE_URL')!;
-const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
+function defaultKey(name: 'SUPABASE_PUBLISHABLE_KEYS' | 'SUPABASE_SECRET_KEYS'): string {
+  const raw = Deno.env.get(name);
+  const key = raw ? JSON.parse(raw)?.default : undefined;
+  if (typeof key !== 'string' || !key) throw new Error(`Missing default key in ${name}`);
+  return key;
+}
+const publishable = defaultKey('SUPABASE_PUBLISHABLE_KEYS');
 const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
-const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, options);
+const admin = createClient(url, defaultKey('SUPABASE_SECRET_KEYS'), options);
 
 Deno.serve(createRegistrationHandler({
   async authorize(bearer: string) {
-    const caller = createClient(url, anon, { ...options, global: { headers: { Authorization: bearer } } });
+    const caller = createClient(url, publishable, { ...options, global: { headers: { Authorization: bearer } } });
     const { data, error } = await caller.rpc('ver87_can_register_admin');
     return !error && data === true;
   },

@@ -15,6 +15,10 @@ npm install --prefix "$temp_dir" --no-audit --no-fund --no-package-lock esbuild@
 edge_sdk=$(node -p 'require.resolve("@supabase/supabase-js", { paths: [process.argv[1]] })' "$temp_dir")
 PGLITE_MODULE=$(node -p 'require.resolve("@electric-sql/pglite", { paths: [process.argv[1]] })' "$temp_dir") \
   node --test tests/ver87-admin-registration.test.mjs
+"$temp_dir/node_modules/.bin/esbuild" supabase/functions/ver87-admin-registration/index.ts \
+  --bundle --platform=node "--alias:npm:@supabase/supabase-js@2.89.0=$edge_sdk" \
+  --outfile="$temp_dir/edge.cjs"
+VER87_EDGE_TEST_BUNDLE="$temp_dir/edge.cjs" node --test tests/ver87-edge-api-keys.test.mjs
 "$temp_dir/node_modules/.bin/esbuild" tests/ver87-registration-rehearsal.tsx \
   --bundle --platform=node --jsx=automatic --external:jsdom \
   "--alias:npm:@supabase/supabase-js@2.89.0=$edge_sdk" \
