@@ -6,6 +6,9 @@ import { toast } from 'sonner';
 import { DepartmentList } from './DepartmentList';
 import { ShiftPrintScreen } from './ShiftPrintScreen';
 import { SystemAdminDialog } from './SystemAdminDialog';
+import { Ver87AdminRegistration } from './Ver87AdminRegistration';
+import { Ver87AdminLogin } from './Ver87AdminLogin';
+import { authorizeRegistration, closeRegistration } from '../data/ver87AdminRegistration';
 import { APP_VERSION } from '../version';
 
 interface LoginDialogProps {
@@ -24,6 +27,7 @@ export function LoginDialog({ employees, departments, onLogin }: LoginDialogProp
   const [showDepartmentList, setShowDepartmentList] = useState(false);
   const [showShiftPrint, setShowShiftPrint] = useState(false);
   const [showSystemAdminDialog, setShowSystemAdminDialog] = useState(false);
+  const [showVer87Registration, setShowVer87Registration] = useState(false);
   const [accessError, setAccessError] = useState('');
   const [showMaintenanceModal, setShowMaintenanceModal] = useState(false);
   const [maintenancePassword, setMaintenancePassword] = useState('');
@@ -132,14 +136,12 @@ export function LoginDialog({ employees, departments, onLogin }: LoginDialogProp
           return;
         }
         // ② sysadmin（システム管理者）で試行
-        const sysRes = await supabase.auth.signInWithPassword({
-          email: 'sysadmin@shift-management.internal',
-          password: password
-        });
-        if (sysRes.data.user && !sysRes.error) {
-          await supabase.auth.signOut();
+        const access = await authorizeRegistration(password);
+        if (access) {
+          setPassword('');
           setError(''); setAccessError('');
-          setShowSystemAdminDialog(true);
+          if (access === 'registration') setShowVer87Registration(true);
+          else setShowSystemAdminDialog(true);
           return;
         }
         setAccessError('店舗情報のメンテナンス権限がありません！');
@@ -177,6 +179,10 @@ export function LoginDialog({ employees, departments, onLogin }: LoginDialogProp
     <>
       {showDepartmentList && <DepartmentList onClose={() => setShowDepartmentList(false)} />}
       {showSystemAdminDialog && <SystemAdminDialog onClose={() => setShowSystemAdminDialog(false)} />}
+      {showVer87Registration && <Ver87AdminRegistration onClose={() => {
+        void closeRegistration();
+        setShowVer87Registration(false);
+      }} />}
       {showShiftPrint && (
         <ShiftPrintScreen
           departmentId={selectedDepartmentId}
@@ -187,9 +193,9 @@ export function LoginDialog({ employees, departments, onLogin }: LoginDialogProp
       <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'linear-gradient(135deg, #f5f7fa 0%, #e8ebf0 100%)' }}>
         <div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-white/50 p-8 w-full max-w-md shadow-2xl">
           <div className="flex items-center gap-3 mb-6 justify-center select-none">
-            <div className="p-3 bg-gradient-to-br from-indigo-500 to-purple-500 rounded-xl shadow-lg cursor-pointer" onClick={handleIconClick}>
+            <button type="button" aria-label="ログインアイコン" className="p-3 bg-gradient-to-br from-indigo-500 to-purple-500 rounded-xl shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" onClick={handleIconClick}>
               <LogIn className="w-8 h-8 text-white" />
-            </div>
+            </button>
             <div className="flex flex-col items-start">
               <h1 className="bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">シフト管理システム</h1>
               <span className="text-xs text-gray-500 ml-1">{APP_VERSION}</span>
@@ -271,6 +277,7 @@ export function LoginDialog({ employees, departments, onLogin }: LoginDialogProp
               {isLoading ? 'ログイン中...' : 'ログイン'}
             </button>
           </form>
+          <Ver87AdminLogin employees={employees} departments={departments} />
 
           <div className="mt-4 p-3 bg-gray-100 rounded-xl border border-gray-300">
             <div className="flex items-center gap-2 mb-1">

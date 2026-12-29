@@ -18,9 +18,13 @@ const tokyoDay = new Intl.DateTimeFormat('sv-SE', {
 });
 
 async function loadExportShifts(departmentId: string, year: number, month: number) {
+  const firstDay = format(new Date(year, month - 1, 1), 'yyyy-MM-dd');
+  const lastDay = format(new Date(year, month, 0), 'yyyy-MM-dd');
   const { data: employees, error } = await supabase.from('employees')
     .select('id,name,color,holiday_management,display_order,admin_type')
-    .eq('department_id', departmentId).order('display_order').order('id');
+    .eq('department_id', departmentId).lte('hire_date', lastDay)
+    .or(`retirement_date.is.null,retirement_date.gte.${firstDay}`)
+    .order('display_order').order('id');
   if (error) throw error;
 
   const sortedEmployees = (employees ?? [])
@@ -169,11 +173,11 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
 
         {/* 年月選択 */}
         <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-          <select value={year} disabled={downloading} onChange={e => setYear(Number(e.target.value))}
+          <select aria-label="対象年" value={year} disabled={downloading} onChange={e => setYear(Number(e.target.value))}
             className="flex-1 px-3 py-2 text-sm rounded-lg border border-indigo-200 bg-white text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
             {yearOptions.map(y => <option key={y} value={y}>{y}年</option>)}
           </select>
-          <select value={month} disabled={downloading} onChange={e => setMonth(Number(e.target.value))}
+          <select aria-label="対象月" value={month} disabled={downloading} onChange={e => setMonth(Number(e.target.value))}
             className="flex-1 px-3 py-2 text-sm rounded-lg border border-indigo-200 bg-white text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
             {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}月</option>)}
           </select>

@@ -5,6 +5,9 @@ import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
 import { MobileDepartmentList } from './MobileDepartmentList';
 import { MobileSystemAdminDialog } from './MobileSystemAdminDialog';
+import { Ver87AdminRegistration } from '../Ver87AdminRegistration';
+import { Ver87AdminLogin } from '../Ver87AdminLogin';
+import { authorizeRegistration, closeRegistration } from '../../data/ver87AdminRegistration';
 import { APP_VERSION } from '../../version';
 
 interface MobileLoginProps {
@@ -22,6 +25,7 @@ export function MobileLogin({ employees, departments, onLogin }: MobileLoginProp
   const [dbStatus, setDbStatus] = useState<'connected' | 'error' | 'checking'>('checking');
   const [showDepartmentList, setShowDepartmentList] = useState(false);
   const [showSystemAdminDialog, setShowSystemAdminDialog] = useState(false);
+  const [showVer87Registration, setShowVer87Registration] = useState(false);
   const [accessError, setAccessError] = useState('');
   const [showMaintenanceModal, setShowMaintenanceModal] = useState(false);
   const [maintenancePassword, setMaintenancePassword] = useState('');
@@ -125,14 +129,12 @@ export function MobileLogin({ employees, departments, onLogin }: MobileLoginProp
           return;
         }
         // ② sysadmin（システム管理者）で試行
-        const sysRes = await supabase.auth.signInWithPassword({
-          email: 'sysadmin@shift-management.internal',
-          password: password
-        });
-        if (sysRes.data.user && !sysRes.error) {
-          await supabase.auth.signOut();
+        const access = await authorizeRegistration(password);
+        if (access) {
+          setPassword('');
           setError(''); setAccessError('');
-          setShowSystemAdminDialog(true);
+          if (access === 'registration') setShowVer87Registration(true);
+          else setShowSystemAdminDialog(true);
           return;
         }
         setAccessError('店舗情報のメンテナンス権限がありません！');
@@ -278,6 +280,11 @@ export function MobileLogin({ employees, departments, onLogin }: MobileLoginProp
             {isLoading ? 'ログイン中...' : 'ログイン'}
           </button>
         </form>
+        <Ver87AdminLogin employees={employees} departments={departments} />
+        {showVer87Registration && <Ver87AdminRegistration onClose={() => {
+          void closeRegistration();
+          setShowVer87Registration(false);
+        }} />}
       </div>
       {showMaintenanceModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-6">

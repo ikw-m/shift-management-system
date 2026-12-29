@@ -52,7 +52,7 @@ export function MobileShiftManager({
   const [newShiftType, setNewShiftType] = useState<'karintou' | 'cafe'>('karintou');
   const [newWishLevel, setNewWishLevel] = useState(2);
   const [newIsPaidLeave, setNewIsPaidLeave] = useState(false);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(currentUser.id);
+  const [employeeChoice, setSelectedEmployeeId] = useState(() => currentUser.ver87GhostSession ? '' : currentUser.id);
   const [shiftCondition, setShiftCondition] = useState<ShiftCondition | null>(null);
   const [annualHolidayDays, setAnnualHolidayDays] = useState<number>(0);
   const [carryover, setCarryover] = useState<{ days: number; isManual: boolean } | null>(null);
@@ -78,9 +78,15 @@ export function MobileShiftManager({
   };
 
   const deptEmployees = contextEmployees
-    .filter(e => e.departmentId === currentUser.departmentId && isEmployeeVisible(e))
+    .filter(e => e.departmentId === currentUser.departmentId && isEmployeeVisible(e) &&
+      (!currentUser.ver87GhostSession || e.id !== currentUser.id))
     .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
-  const selectedEmployee = deptEmployees.find(e => e.id === selectedEmployeeId) ?? latestCurrentUser;
+  const selectedEmployee = deptEmployees.find(e => e.id === employeeChoice) ??
+    (currentUser.ver87GhostSession ? deptEmployees[0] : latestCurrentUser);
+  const selectedEmployeeId = currentUser.ver87GhostSession ? selectedEmployee?.id ?? '' : employeeChoice;
+  const addTargets = currentUser.ver87GhostSession
+    ? deptEmployees
+    : [currentUser, ...employees.filter(e => e.id !== currentUser.id)];
 
   // シフト条件設定を読み込み（祝日・セール日判定用：カレンダー年）
   useEffect(() => {
@@ -98,6 +104,7 @@ export function MobileShiftManager({
   // 選択従業員の当月休日数を読み込み
   useEffect(() => {
     const empId = isManager ? selectedEmployeeId : currentUser.id;
+    if (!empId) { setCarryover(null); return; }
     getHolidayCarryover(empId, year, month).then(data => {
       setCarryover(data ? { days: data.carryoverDays, isManual: data.isManual } : null);
     });
@@ -113,7 +120,7 @@ export function MobileShiftManager({
       prevMonths.push({ year: y, month: m });
       m++; if (m > 12) { m = 1; y++; }
     }
-    if (prevMonths.length === 0) { setPrevCarryoverSum(0); return; }
+    if (!empId || prevMonths.length === 0) { setPrevCarryoverSum(0); return; }
     getHolidayCarryoverRange([empId], prevMonths).then(result => {
       setPrevCarryoverSum(result[empId] ?? 0);
     });
@@ -121,6 +128,7 @@ export function MobileShiftManager({
 
   const handleCarryoverChange = async (value: number | null) => {
     const empId = isManager ? selectedEmployeeId : currentUser.id;
+    if (!empId) return;
     if (value === null) {
       // 空白 = 自動計算リセット
       const approvedDates = new Set(
@@ -173,6 +181,7 @@ export function MobileShiftManager({
 
   // ========== 一括処理 ==========
   const handleBulkInput = async () => {
+    if (!selectedEmployee) return;
     if (!selectedEmployee.defaultDays || selectedEmployee.defaultDays.length === 0) {
       alert('デフォルト用曜日が設定されていません\nテンプレート設定から曜日を設定してください');
       return;
@@ -214,6 +223,7 @@ export function MobileShiftManager({
   };
 
   const handleBulkApprove = async () => {
+    if (!selectedEmployee) return;
     const pendingItems = availabilities.filter(a => {
       if (a.employeeId !== selectedEmployee.id || a.status !== 'pending') return false;
       const d = new Date(a.date);
@@ -317,6 +327,7 @@ export function MobileShiftManager({
   };
 
   const handleAdd = (day: number) => {
+    if (isManager && !selectedEmployeeId) return;
     const date = new Date(year, month - 1, day);
     onAddAvailability({
       employeeId: isManager ? selectedEmployeeId : currentUser.id,
@@ -333,7 +344,7 @@ export function MobileShiftManager({
     setNewShiftType(latestCurrentUser.defaultShiftType || 'karintou');
     setNewWishLevel(latestCurrentUser.defaultWishLevel ?? 2);
     setNewIsPaidLeave(false);
-    setSelectedEmployeeId(currentUser.id);
+    if (!currentUser.ver87GhostSession) setSelectedEmployeeId(currentUser.id);
   };
 
   // 希望レベル+有休申請 1行レイアウト（PC版デザインのスマホ縮小版）
@@ -424,7 +435,7 @@ export function MobileShiftManager({
   return (
     <div className="flex flex-col h-screen bg-gray-50 overflow-hidden">
       {/* ヘッダー */}
-      <div className="sticky top-0 z-10 bg-white border-b border-gray-200 flex-shrink-0">
+      <header className="sticky top-0 z-10 bg-white border-b border-gray-200 flex-shrink-0">
         <div className="px-4 h-9 flex items-center gap-2">
           <span className="bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent font-bold">
             シフト管理システム
@@ -446,13 +457,15 @@ export function MobileShiftManager({
             メニュー
           </button>
         </div>
-      </div>
+      </header>
 
       {/* コントロール行 */}
       <div className="bg-white border-b border-gray-200 px-4 py-2 flex items-center gap-2 flex-shrink-0">
         {isManager ? (
           <>
             <select
+              aria-label="対象スタッフ"
+              disabled={!deptEmployees.length}
               value={selectedEmployeeId}
               onChange={e => setSelectedEmployeeId(e.target.value)}
               className="flex-1 px-3 py-1.5 border border-indigo-200 rounded-lg text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0"
@@ -465,12 +478,14 @@ export function MobileShiftManager({
             </select>
             <button
               onClick={handleBulkInput}
+              disabled={!selectedEmployee}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500 bg-gradient-to-r from-amber-400 to-yellow-300 text-amber-900 active:scale-95 transition-all whitespace-nowrap flex-shrink-0"
             >
               <Zap className="w-3 h-3" />一括入力
             </button>
             <button
               onClick={handleBulkApprove}
+              disabled={!selectedEmployee}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-400 bg-gradient-to-r from-slate-300 to-gray-100 text-slate-600 active:scale-95 transition-all whitespace-nowrap flex-shrink-0"
             >
               <CheckCheck className="w-3 h-3" />一括承認
@@ -839,6 +854,7 @@ export function MobileShiftManager({
                         <div>
                           <label className="block text-xs text-gray-500 mb-1">対象スタッフ</label>
                           <select
+                            aria-label="追加するシフトの対象スタッフ"
                             value={selectedEmployeeId}
                             onChange={e => {
                               const empId = e.target.value;
@@ -855,7 +871,7 @@ export function MobileShiftManager({
                             }}
                             className="w-full px-3 py-2.5 bg-gray-50 border border-indigo-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           >
-                            {[currentUser, ...employees.filter(e => e.id !== currentUser.id)].map(emp => (
+                            {addTargets.map(emp => (
                               <option key={emp.id} value={emp.id}>
                                 {emp.name}{emp.id === currentUser.id ? '（自分）' : ''}
                               </option>
@@ -908,13 +924,15 @@ export function MobileShiftManager({
                     </div>
                   ) : (
                     <button
+                      disabled={currentUser.ver87GhostSession && !selectedEmployee}
                       onClick={() => {
                         setAddingDay(day);
-                        setSelectedEmployeeId(currentUser.id);
-                        setNewStartTime(latestCurrentUser.defaultStartTime || '08:00');
-                        setNewEndTime(latestCurrentUser.defaultEndTime || '17:00');
-                        setNewShiftType(latestCurrentUser.defaultShiftType || 'karintou');
-                        setNewWishLevel(latestCurrentUser.defaultWishLevel ?? 2);
+                        const target = currentUser.ver87GhostSession ? selectedEmployee : latestCurrentUser;
+                        if (!currentUser.ver87GhostSession) setSelectedEmployeeId(currentUser.id);
+                        setNewStartTime(target?.defaultStartTime || '08:00');
+                        setNewEndTime(target?.defaultEndTime || '17:00');
+                        setNewShiftType(target?.defaultShiftType || 'karintou');
+                        setNewWishLevel(target?.defaultWishLevel ?? 2);
                         setNewIsPaidLeave(false);
                       }}
                       className="w-full py-2.5 border-2 border-dashed border-indigo-300 rounded-xl text-indigo-600 text-sm font-medium flex items-center justify-center gap-1 active:bg-indigo-50"

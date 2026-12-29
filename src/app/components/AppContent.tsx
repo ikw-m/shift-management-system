@@ -14,6 +14,7 @@ import { MobileAppContent } from './mobile/MobileAppContent';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { Employee, Availability } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { isVer87GhostRecord } from '../data/ver87AdminRegistration';
 import { useData } from '../context/DataContext';
 import { APP_VERSION } from '../version';
 
@@ -46,9 +47,8 @@ export function AppContent() {
   } = useData();
 
   // システム管理者従業員はシステム管理者本人以外には非表示
-  const displayEmployees = currentUser?.adminType === 'system_admin'
-    ? employees
-    : employees.filter(e => e.adminType !== 'system_admin');
+  const displayEmployees = employees.filter(e => !isVer87GhostRecord(e) &&
+    (currentUser?.adminType === 'system_admin' || e.adminType !== 'system_admin'));
 
   const employeeListRef = useRef<EmployeeListRef>(null);
   const shiftCalendarRef = useRef<ShiftCalendarRef>(null);
@@ -446,7 +446,9 @@ export function AppContent() {
       date: typeof a.date === 'string' ? new Date(a.date) : a.date,
     }));
 
-  const latestCurrentUser = employees.find(e => e.id === currentUser.id) ?? currentUser;
+  const latestCurrentUser = currentUser.ver87GhostSession
+    ? currentUser
+    : employees.find(e => e.id === currentUser.id) ?? currentUser;
   const currentUserWithManager = {
     ...latestCurrentUser,
     isManager: latestCurrentUser.role === 'manager' || latestCurrentUser.isManager === true,
