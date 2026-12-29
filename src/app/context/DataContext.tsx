@@ -55,6 +55,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const isMaintenanceModeRef = useRef(false);
   // システム管理者従業員はメンテナンスモードのブロックをスキップ
   const isSystemAdminUser = currentUser?.adminType === 'system_admin';
+  // The Ver.8.7 session holds a selected store, not an employee affiliation.
+  // Keep all staff/shift mutation entry points scoped, including mobile bulk actions.
+  const requireSelectedStore = (departmentId?: string) => {
+    if (currentUser?.ver87GhostSession && (!departmentId || departmentId !== currentUser.departmentId)) {
+      throw new Error('操作対象の店舗が一致しません。');
+    }
+  };
+  const requireSelectedEmployee = (id?: string) => {
+    if (!currentUser?.ver87GhostSession) return;
+    const target = employees.find(employee => employee.id === id);
+    if (!target || target.id === currentUser.id) throw new Error('操作対象の従業員が見つかりません。');
+    requireSelectedStore(target.departmentId);
+  };
+  const requireSelectedShift = (id: string) => {
+    if (currentUser?.ver87GhostSession) requireSelectedEmployee(availabilities.find(shift => shift.id === id)?.employeeId);
+  };
 
   useEffect(() => { isMaintenanceModeRef.current = isMaintenanceMode; }, [isMaintenanceMode]);
 
@@ -223,6 +239,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const reorderEmployees = async (ordered: { id: string }[]) => {
+    ordered.forEach(employee => requireSelectedEmployee(employee.id));
     await Promise.all(ordered.map((e, i) =>
       supabase.from('employees').update({ display_order: i }).eq('id', e.id)
     ));
@@ -236,6 +253,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const addEmployee = async (employee: Omit<Employee, 'id'>) => {
+    requireSelectedStore(employee.departmentId);
     try {
       const insertData = {
         name: employee.name,
@@ -287,6 +305,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const updateEmployee = async (id: string, employee: Omit<Employee, 'id'>) => {
+    requireSelectedEmployee(id);
+    requireSelectedStore(employee.departmentId);
     try {
       const updateData = {
         name: employee.name,
@@ -353,6 +373,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const updateEmployeeOrder = async (id: string, displayOrder: number) => {
+    requireSelectedEmployee(id);
     try {
       const { error } = await supabase
         .from('employees')
@@ -366,6 +387,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteEmployee = async (id: string) => {
+    requireSelectedEmployee(id);
     try {
       // 先にシフトデータ（availabilities）を削除
       const { error: availError } = await supabase
@@ -389,6 +411,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const addAvailability = async (availability: Omit<Availability, 'id' | 'status' | 'submittedAt'>) => {
+    requireSelectedEmployee(availability.employeeId);
     if (isMaintenanceModeRef.current && !isSystemAdminUser) {
       toast.warning('現在メンテナンス中のため操作できません', { id: 'maintenance-block', action: { label: 'OK', onClick: () => {} }, duration: 10000 });
       return;
@@ -435,6 +458,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const updateAvailability = async (id: string, availability: Omit<Availability, 'id' | 'status' | 'submittedAt'>) => {
+    requireSelectedShift(id);
+    requireSelectedEmployee(availability.employeeId);
     if (isMaintenanceModeRef.current && !isSystemAdminUser) {
       toast.warning('現在メンテナンス中のため操作できません', { id: 'maintenance-block', action: { label: 'OK', onClick: () => {} }, duration: 10000 });
       return;
@@ -463,6 +488,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteAvailability = async (id: string) => {
+    requireSelectedShift(id);
     if (isMaintenanceModeRef.current && !isSystemAdminUser) {
       toast.warning('現在メンテナンス中のため操作できません', { id: 'maintenance-block', action: { label: 'OK', onClick: () => {} }, duration: 10000 });
       return;
@@ -481,6 +507,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const approveAvailability = async (id: string, reviewerName: string) => {
+    requireSelectedShift(id);
     if (isMaintenanceModeRef.current && !isSystemAdminUser) {
       toast.warning('現在メンテナンス中のため操作できません', { id: 'maintenance-block', action: { label: 'OK', onClick: () => {} }, duration: 10000 });
       return;
@@ -558,6 +585,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const rejectAvailability = async (id: string, reviewerName: string) => {
+    requireSelectedShift(id);
     if (isMaintenanceModeRef.current && !isSystemAdminUser) {
       toast.warning('現在メンテナンス中のため操作できません', { id: 'maintenance-block', action: { label: 'OK', onClick: () => {} }, duration: 10000 });
       return;
@@ -786,6 +814,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   };
 
   const upsertHolidayCarryover = async (employeeId: string, year: number, month: number, carryoverDays: number, isManual: boolean): Promise<void> => {
+    requireSelectedEmployee(employeeId);
     const { error } = await supabase.from('holiday_carryover').upsert({
       employee_id: employeeId,
       year,

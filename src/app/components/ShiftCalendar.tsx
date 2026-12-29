@@ -61,7 +61,7 @@ export const ShiftCalendar = forwardRef<ShiftCalendarRef, ShiftCalendarProps>(({
   };
   const visibleEmployees = employees.filter(isEmployeeVisible).sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
   const sortedEmployees = [
-    ...(isEmployeeVisible(currentUser) ? [currentUser] : []),
+    ...(!currentUser.ver87GhostSession && isEmployeeVisible(currentUser) ? [currentUser] : []),
     ...visibleEmployees.filter(emp => emp.id !== currentUser.id)
   ];
 

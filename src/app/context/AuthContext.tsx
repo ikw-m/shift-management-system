@@ -1,7 +1,8 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { Employee } from '../types';
 import { supabase } from '../../lib/supabase';
 import { toast } from 'sonner';
+import { ver87AdminAuth, verifyVer87Admin } from '../data/ver87AdminRegistration';
 
 const SESSION_TIMEOUT_MS = 10 * 60 * 1000; // 10分
 const ACTIVITY_THROTTLE_MS = 10 * 1000;    // イベント処理を10秒に1回に間引く
@@ -9,6 +10,7 @@ const ACTIVITY_THROTTLE_MS = 10 * 1000;    // イベント処理を10秒に1回�
 interface AuthContextType {
   currentUser: Employee | null;
   login: (email: string, password: string) => Promise<boolean>;
+  loginVer87Admin: (employee: Employee, departmentId: string, password: string) => Promise<boolean>;
   logout: () => void;
   isManager: boolean;
   loading: boolean;
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const stored = localStorage.getItem(STORAGE_KEY_CURRENT_USER);
     if (!stored) return null;
     const parsed = JSON.parse(stored);
+    if (parsed.ver87GhostSession || parsed.email?.toLowerCase().endsWith('@ver87-admin.invalid')) return null;
     // localStorage内の古いデータ（snake_case）にも対応
     return {
       ...parsed,
@@ -37,9 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   });
   const [loading, setLoading] = useState(false);
+  const adminBusy = useRef(false);
+  const adminSignOut = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser && !currentUser.ver87GhostSession) {
       const { password: _pw, ...userWithoutPassword } = currentUser;
       localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(userWithoutPassword));
     } else {
@@ -47,7 +52,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [currentUser]);
 
+  useEffect(() => {
+    const listener = ver87AdminAuth.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') setCurrentUser(user => user?.ver87GhostSession ? null : user);
+    });
+    return () => listener.data.subscription.unsubscribe();
+  }, []);
+
+  const loginVer87Admin = async (employee: Employee, departmentId: string, password: string) => {
+    if (adminBusy.current) return false;
+    adminBusy.current = true;
+    setLoading(true);
+    try {
+      await adminSignOut.current;
+      const verified = await verifyVer87Admin(employee, departmentId, password);
+      if (!verified) return false;
+      setCurrentUser(verified);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      adminBusy.current = false;
+      setLoading(false);
+    }
+  };
+
   const login = async (email: string, password: string): Promise<boolean> => {
+    if (email.toLowerCase().endsWith('@ver87-admin.invalid')) return false;
     try {
       setLoading(true);
       
@@ -92,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       timer = setTimeout(() => {
         const minutes = SESSION_TIMEOUT_MS / (60 * 1000);
         toast.warning(`${minutes}分間操作がなかったため、自動的にログアウトしました。`, { duration: 6000 });
-        setCurrentUser(null);
+        logout();
       }, SESSION_TIMEOUT_MS);
     };
 
@@ -107,13 +138,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [currentUser]);
 
   const logout = () => {
+    if (currentUser?.ver87GhostSession) {
+      adminSignOut.current = ver87AdminAuth.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    }
     setCurrentUser(null);
   };
 
   const isManager = currentUser?.role === 'manager';
 
   return (
-    <AuthContext.Provider value={{ currentUser, login, logout, isManager, loading }}>
+    <AuthContext.Provider value={{ currentUser, login, loginVer87Admin, logout, isManager, loading }}>
       {children}
     </AuthContext.Provider>
   );
@@ -125,6 +159,7 @@ export function useAuth() {
     return {
       currentUser: null,
       login: async () => false,
+      loginVer87Admin: async () => false,
       logout: () => {},
       isManager: false,
       loading: false,

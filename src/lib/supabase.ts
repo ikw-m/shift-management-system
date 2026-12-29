@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://bcsgnfqqayqilgdvjjbi.supabase.co';
+export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://bcsgnfqqayqilgdvjjbi.supabase.co';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_26DtZZapfMfM0j8oZNIBig_Hjt6iSLS';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const createIsolatedClient = (options: Parameters<typeof createClient>[2]) =>
+  createClient(supabaseUrl, supabaseAnonKey, options);
 
 // データベースの型定義
 export interface Database {
