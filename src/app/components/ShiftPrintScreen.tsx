@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
-import { format, getDaysInMonth, isSameDay } from 'date-fns';
-import { ja } from 'date-fns/locale';
+import { useState, useRef } from 'react';
+import { format } from 'date-fns';
 import { Download, LogOut, Store } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
 import { useData } from '../context/DataContext';
-import { ShiftCondition } from '../types';
-import { generateShiftExcel } from '../utils/generateShiftExcel';
+import type { ShiftCondition } from '../types';
+import { generateShiftExcel, type ShiftExcelShift } from '../utils/generateShiftExcel';
 import { APP_VERSION } from '../version';
 
 interface ShiftPrintScreenProps {
@@ -13,39 +13,60 @@ interface ShiftPrintScreenProps {
   onClose: () => void;
 }
 
-export function ShiftPrintScreen({ departmentId, departmentName, onClose }: ShiftPrintScreenProps) {
-  const { employees: allEmployees, availabilities, getShiftCondition, getDailyNotesForMonth, getMonthlyProcedure } = useData();
+const tokyoDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
-  const today = new Date();
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
-  const [downloading, setDownloading] = useState(false);
-  const [shiftCondition, setShiftCondition] = useState<ShiftCondition | null>(null);
-  const [dailyNotes, setDailyNotes] = useState<{ [key: string]: string }>({});
+async function loadExportShifts(departmentId: string, year: number, month: number) {
+  const { data: employees, error } = await supabase.from('employees')
+    .select('id,name,color,holiday_management,display_order,admin_type')
+    .eq('department_id', departmentId).order('display_order').order('id');
+  if (error) throw error;
 
-  const currentYear = today.getFullYear();
-  const yearOptions = Array.from({ length: 5 }, (_, i) => currentYear - 2 + i);
+  const sortedEmployees = (employees ?? [])
+    .filter(employee => employee.admin_type !== 'system_admin')
+    .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+    .slice(0, 15)
+    .map(employee => ({
+      id: employee.id, name: employee.name, color: employee.color,
+      holidayManagement: employee.holiday_management ?? false,
+    }));
+  const employeeIds = sortedEmployees.map(employee => employee.id);
+  const from = new Date(Date.UTC(year, month - 1, 1, -9)).toISOString();
+  const until = new Date(Date.UTC(year, month, 1, -9)).toISOString();
+  const shiftsByDay = new Map<string, Map<string, ShiftExcelShift[]>>();
+  const pageSize = 500;
 
-  const sortedEmployees = [...allEmployees]
-    .filter(e => e.departmentId === departmentId && e.adminType !== 'system_admin')
-    .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
-    .slice(0, 15);
-
-  useEffect(() => {
-    getShiftCondition(year, departmentId).then(setShiftCondition);
-  }, [year, departmentId, getShiftCondition]);
-
-  useEffect(() => {
-    getDailyNotesForMonth(year, month, departmentId).then(byDate => {
-      const notes: { [key: string]: string } = {};
-      Object.entries(byDate).forEach(([dateStr, note]) => {
-        const date = new Date(dateStr + 'T00:00:00');
-        notes[date.toISOString()] = note;
+  for (let offset = 0; employeeIds.length; offset += pageSize) {
+    const { data, error: shiftError } = await supabase.from('availabilities')
+      .select('id,employee_id,date,start_time,end_time,shift_type,is_paid_leave')
+      .in('employee_id', employeeIds).eq('status', 'approved').gte('date', from).lt('date', until)
+      .order('date').order('id').range(offset, offset + pageSize - 1);
+    if (shiftError) throw shiftError;
+    for (const shift of data ?? []) {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(shift.date) ? shift.date : tokyoDay.format(new Date(shift.date));
+      const byEmployee = shiftsByDay.get(day) ?? new Map<string, ShiftExcelShift[]>();
+      const shifts = byEmployee.get(shift.employee_id) ?? [];
+      shifts.push({
+        id: shift.id, startTime: shift.start_time, endTime: shift.end_time,
+        shiftType: shift.shift_type || 'karintou', isPaidLeave: shift.is_paid_leave ?? false,
       });
-      setDailyNotes(notes);
-    });
-  }, [year, month, departmentId, getDailyNotesForMonth]);
+      byEmployee.set(shift.employee_id, shifts);
+      shiftsByDay.set(day, byEmployee);
+    }
+    if ((data?.length ?? 0) < pageSize) break;
+  }
 
+  const shiftsForDay = (day: Date) => shiftsByDay.get(format(day, 'yyyy-MM-dd'));
+  return {
+    sortedEmployees,
+    getConfirmedShifts: (employeeId: string, day: Date) => shiftsForDay(day)?.get(employeeId) ?? [],
+    getApprovedCount: (day: Date) => Array.from(shiftsForDay(day)?.values() ?? [])
+      .filter(shifts => shifts.some(shift => !shift.isPaidLeave)).length,
+  };
+}
+
+function getCalendarReaders(shiftCondition: ShiftCondition | null) {
   const isHoliday = (date: Date): boolean => {
     if (!shiftCondition || shiftCondition.year !== date.getFullYear()) return false;
     const holidayRow = shiftCondition.rows.find(r => r.type === 'holiday');
@@ -78,35 +99,44 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
     return row ? row.requiredStaff : 0;
   };
 
-  const getConfirmedShifts = (employeeId: string, date: Date) =>
-    availabilities.filter(a => a.employeeId === employeeId && isSameDay(a.date, date) && a.status === 'approved');
+  return { isHoliday, isSaleDay, getRequiredStaffCount };
+}
 
-  const getApprovedCount = (date: Date) =>
-    sortedEmployees.filter(e =>
-      availabilities.some(a => a.employeeId === e.id && isSameDay(a.date, date) && a.status === 'approved' && !a.isPaidLeave)
-    ).length;
+export function ShiftPrintScreen({ departmentId, departmentName, onClose }: ShiftPrintScreenProps) {
+  const { getShiftCondition, getDailyNotesForMonth, getMonthlyProcedure } = useData();
+  const today = new Date();
+  const [year, setYear] = useState(today.getFullYear());
+  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [downloading, setDownloading] = useState(false);
+  const inProgress = useRef(false);
+  const yearOptions = Array.from({ length: 5 }, (_, i) => today.getFullYear() - 2 + i);
 
   const handleDownload = async () => {
-    if (downloading) return;
+    if (inProgress.current || !departmentId) return;
+    inProgress.current = true;
     setDownloading(true);
     try {
-      const procedures = await getMonthlyProcedure(year, month, departmentId);
+      const [shifts, shiftCondition, notes, procedures] = await Promise.all([
+        loadExportShifts(departmentId, year, month),
+        getShiftCondition(year, departmentId),
+        getDailyNotesForMonth(year, month, departmentId),
+        getMonthlyProcedure(year, month, departmentId),
+      ]);
       await generateShiftExcel({
         departmentName,
         year,
         month,
-        sortedEmployees,
-        getConfirmedShifts,
-        getRequiredStaffCount,
-        getApprovedCount,
-        isHoliday,
-        isSaleDay,
-        dailyNotes,
+        ...shifts,
+        ...getCalendarReaders(shiftCondition),
+        dailyNotes: Object.fromEntries(Object.entries(notes).map(([day, note]) => [
+          new Date(`${day}T00:00:00`).toISOString(), note,
+        ])),
         procedures,
       });
     } catch (e) {
       alert('ダウンロードに失敗しました。');
     } finally {
+      inProgress.current = false;
       setDownloading(false);
     }
   };
@@ -139,11 +169,11 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
 
         {/* 年月選択 */}
         <div className="px-4 pt-4 pb-2 flex items-center gap-2">
-          <select value={year} onChange={e => setYear(Number(e.target.value))}
+          <select value={year} disabled={downloading} onChange={e => setYear(Number(e.target.value))}
             className="flex-1 px-3 py-2 text-sm rounded-lg border border-indigo-200 bg-white text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
             {yearOptions.map(y => <option key={y} value={y}>{y}年</option>)}
           </select>
-          <select value={month} onChange={e => setMonth(Number(e.target.value))}
+          <select value={month} disabled={downloading} onChange={e => setMonth(Number(e.target.value))}
             className="flex-1 px-3 py-2 text-sm rounded-lg border border-indigo-200 bg-white text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
             {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{m}月</option>)}
           </select>
