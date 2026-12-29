@@ -22,7 +22,6 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
   const [downloading, setDownloading] = useState(false);
   const [shiftCondition, setShiftCondition] = useState<ShiftCondition | null>(null);
   const [dailyNotes, setDailyNotes] = useState<{ [key: string]: string }>({});
-  const [noteText, setNoteText] = useState('このシフト確認表には、管理者によって承認された勤務希望のみが表示されています。');
 
   const currentYear = today.getFullYear();
   const yearOptions = Array.from({ length: 5 }, (_, i) => currentYear - 2 + i);
@@ -35,12 +34,6 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
   useEffect(() => {
     getShiftCondition(year, departmentId).then(setShiftCondition);
   }, [year, departmentId, getShiftCondition]);
-
-  useEffect(() => {
-    getMonthlyProcedure(year, month, departmentId).then(p =>
-      setNoteText(p || 'このシフト確認表には、管理者によって承認された勤務希望のみが表示されています。')
-    );
-  }, [year, month, departmentId, getMonthlyProcedure]);
 
   useEffect(() => {
     getDailyNotesForMonth(year, month, departmentId).then(byDate => {
@@ -97,6 +90,7 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
     if (downloading) return;
     setDownloading(true);
     try {
+      const procedures = await getMonthlyProcedure(year, month, departmentId);
       await generateShiftExcel({
         departmentName,
         year,
@@ -108,7 +102,7 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
         isHoliday,
         isSaleDay,
         dailyNotes,
-        noteText,
+        procedures,
       });
     } catch (e) {
       alert('ダウンロードに失敗しました。');
