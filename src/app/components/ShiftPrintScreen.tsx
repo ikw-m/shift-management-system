@@ -147,7 +147,7 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
         {/* ヘッダー */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-gradient-to-r from-emerald-500 to-green-500 rounded-lg shadow">
+            <div className="p-1.5 bg-gradient-to-br from-indigo-500 to-purple-500 rounded-lg shadow">
               <Download className="w-4 h-4 text-white" />
             </div>
             <div>
@@ -156,7 +156,7 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
                 <span className="text-xs text-gray-400">{APP_VERSION}</span>
               </div>
               {departmentName && (
-                <div className="flex items-center gap-1 text-xs font-medium text-indigo-700 mt-0.5">
+                <div className="flex items-center gap-1 text-xs font-bold text-indigo-700 mt-0.5">
                   <Store className="w-3 h-3" />{departmentName}
                 </div>
               )}
@@ -180,7 +180,7 @@ export function ShiftPrintScreen({ departmentId, departmentName, onClose }: Shif
         </div>
 
         {/* 説明テキスト */}
-        <div className="px-4 pt-4 pb-2">
+        <div className="px-4 pb-2">
           <p className="text-xs text-gray-500 leading-relaxed">
             前半・後半それぞれのデザイン版とテキスト版、計4シートのExcelファイルをダウンロードします。
           </p>
